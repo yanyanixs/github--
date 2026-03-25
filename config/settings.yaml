@@ -1,0 +1,99 @@
+# Modular RAG MCP Server - Configuration
+# Auto-configured by setup wizard. Edit as needed.
+
+# =============================================================================
+# LLM Configuration
+# =============================================================================
+llm:
+  provider: "qwen"  # Options: openai, azure, ollama, deepseek, qwen
+  model: "qwen-plus-0112"
+  api_key: "sk-4623e71c77cb4b6695ecea4f5651934c"
+  base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  temperature: 0.0
+  max_tokens: 4096
+
+# =============================================================================
+# Embedding Configuration
+# =============================================================================
+embedding:
+  provider: "qwen"  # Options: openai, azure, ollama, qwen
+  model: "text-embedding-v3"
+  dimensions: 1024  # text-embedding-v3 维度
+  api_key: "sk-4623e71c77cb4b6695ecea4f5651934c"
+  base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+
+# =============================================================================
+# Vision LLM Configuration (for Image Captioning)
+# =============================================================================
+vision_llm:
+  enabled: true
+  provider: "qwen"  # Options: openai, azure, ollama, qwen
+  model: "qwen-vl-max"
+  api_key: "sk-4623e71c77cb4b6695ecea4f5651934c"
+  base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  max_image_size: 2048  # Max dimension (width/height) for image compression
+
+# =============================================================================
+# Vector Store Configuration
+# =============================================================================
+vector_store:
+  provider: "chroma"  # Options: chroma, qdrant, pinecone
+  persist_directory: "./data/db/chroma"
+  collection_name: "knowledge_hub"
+
+# =============================================================================
+# Retrieval Configuration
+# =============================================================================
+retrieval:
+  dense_top_k: 20
+  sparse_top_k: 20
+  fusion_top_k: 10
+  rrf_k: 60  # RRF constant
+
+# =============================================================================
+# Rerank Configuration
+# =============================================================================
+rerank:
+  enabled: true
+  provider: "llm"  # Options: none, cross_encoder, llm
+  model: "qwen-plus"
+  top_k: 5
+
+# =============================================================================
+# Evaluation Configuration
+# =============================================================================
+evaluation:
+  enabled: false
+  provider: "custom"  # Options: ragas, deepeval, custom
+  metrics:
+    - "hit_rate"
+    - "mrr"
+    - "faithfulness"
+
+# =============================================================================
+# Observability Configuration
+# =============================================================================
+observability:
+  log_level: "INFO"  # Options: DEBUG, INFO, WARNING, ERROR
+  trace_enabled: true
+  trace_file: "./logs/traces.jsonl"
+  structured_logging: true
+
+# =============================================================================
+# Ingestion Configuration
+# =============================================================================
+ingestion:
+  chunk_size: 1000
+  chunk_overlap: 200
+  splitter: "recursive"  # Options: recursive, semantic, fixed_length
+  batch_size: 10  # DashScope text-embedding-v3 allows max 10 texts per API call
+  
+  # Chunk Refiner Configuration (C5)
+  chunk_refiner:
+    use_llm: false  # Set to true to enable LLM-based refinement (requires LLM config)
+    # When use_llm is false or LLM call fails, falls back to rule-based refinement
+  
+  # Metadata Enricher Configuration (C6)
+  metadata_enricher:
+    use_llm: false  # Set to true to enable LLM-based enrichment (requires LLM config)
+    # When use_llm is false or LLM call fails, falls back to rule-based enrichment
