@@ -68,12 +68,12 @@ TOOL_INPUT_SCHEMA: Dict[str, Any] = {
 # ── Default comparison dimensions ──────────────────────────────────────────────
 
 _DEFAULT_DIMENSIONS = [
-    ("价格", lambda m: f"¥{m.get('price', 0):,.0f}"),
-    ("品牌", lambda m: m.get("brand", "—")),
-    ("评分", lambda m: f"⭐{m.get('rating', 0):.1f}"),
-    ("销量", lambda m: f"{m.get('sales_count', 0):,}+"),
+    ("价格", lambda m: f"¥{m['price']:,.0f}" if m.get('price') else "—"),
+    ("品牌", lambda m: m.get("brand") or "—"),
+    ("评分", lambda m: f"⭐{m['rating']:.1f}" if m.get('rating') else "—"),
+    ("销量", lambda m: f"{m['sales_count']:,}+" if m.get('sales_count') else "—"),
     ("库存", lambda m: "✅ 有货" if m.get("in_stock", True) else "❌ 无货"),
-    ("促销", lambda m: m.get("promotion", "—") or "—"),
+    ("促销", lambda m: m.get("promotion") or "—"),
 ]
 
 
@@ -186,7 +186,7 @@ class CompareProductsTool:
         If ``focus_aspects`` is provided, only matching dimensions are shown
         (plus 'price' and 'brand' always included).
         """
-        names = [p.metadata.get("name", p.chunk_id) for p in products]
+        names = [p.metadata.get("name", p.metadata.get("title", p.chunk_id)) for p in products]
 
         # Select dimensions
         dims = list(_DEFAULT_DIMENSIONS)
@@ -253,12 +253,17 @@ class CompareProductsTool:
         product_lines: List[str] = []
         for p in products:
             m = p.metadata
-            product_lines.append(
-                f"- {m.get('name', '?')}: ¥{m.get('price', 0):,.0f}, "
-                f"评分{m.get('rating', 0)}, 销量{m.get('sales_count', 0)}, "
-                f"{'有货' if m.get('in_stock', True) else '无货'}, "
-                f"亮点: {m.get('highlights', '—')}"
-            )
+            name = m.get('name', m.get('title', '?'))
+            parts = [f"- {name}"]
+            if m.get('price') is not None:
+                parts.append(f"¥{m['price']:,.0f}")
+            if m.get('rating'):
+                parts.append(f"评分{m['rating']}")
+            if m.get('sales_count'):
+                parts.append(f"销量{m['sales_count']}")
+            if m.get('highlights'):
+                parts.append(f"亮点: {m['highlights']}")
+            product_lines.append(", ".join(parts))
 
         focus_instruction = ""
         if focus_aspects:
@@ -292,18 +297,18 @@ class CompareProductsTool:
         else:
             # Fallback: simple rule-based hint
             sorted_products = sorted(
-                products, key=lambda p: p.metadata.get("price", 0)
+                products, key=lambda p: p.metadata.get("price") or 0
             )
-            cheapest = sorted_products[0].metadata.get("name", "?")
-            best_rated = max(products, key=lambda p: p.metadata.get("rating", 0))
+            cheapest = sorted_products[0].metadata.get("name", sorted_products[0].metadata.get("title", "?"))
+            best_rated = max(products, key=lambda p: p.metadata.get("rating") or 0)
             content += (
                 f"\n## 🎯 购买建议\n"
                 f"- **追求性价比**：选 {cheapest}（价格最低）\n"
-                f"- **追求口碑**：选 {best_rated.metadata.get('name', '?')}（评分最高）\n"
+                f"- **追求口碑**：选 {best_rated.metadata.get('name', best_rated.metadata.get('title', '?'))}（评分最高）\n"
             )
 
         citations = [
-            {"id": p.chunk_id, "name": p.metadata.get("name", "")}
+            {"id": p.chunk_id, "name": p.metadata.get("name", p.metadata.get("title", ""))}
             for p in products
         ]
 

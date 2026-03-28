@@ -165,7 +165,8 @@
 | 阶段 G | 6 | 6 | 100% |
 | 阶段 H | 5 | 5 | 100% |
 | 阶段 I | 5 | 5 | 100% |
-| **总计** | **68** | **68** | **100%** |
+| 阶段 J | 7 | 7 | 100% |
+| **总计** | **75** | **75** | **100%** |
 
 
 ---
@@ -1254,6 +1255,403 @@
 - **M3（完成阶段 D+E）**：在线查询 + MCP tools 可用，可在 Copilot/Claude 中调用。
 - **M4（完成阶段 F）**：Ingestion + Query 双链路可追踪，JSON Lines 持久化。
 - **M5（完成阶段 G）**：六页面可视化管理平台就绪（评估面板为占位），数据可浏览、可管理、链路可追踪。
-- **M6（完成阶段 H+I）**：评估体系完整 + E2E 验收通过 + 文档完善，形成"面试/教学/演示"可复现项目。
+- **M6（完成阶段 H+I）**：评估体系完整 + E2E 验收通过 + 文档完善，项目可复现、可部署。
+- **M7（完成阶段 J）**：电商导购 MCP Tools 全部就绪（5 个 Tools），支持自然语言搜索、商品对比、个性化推荐、导购问答，实现局域垂直化落地。
 
 
+
+---
+
+## 阶段 J：电商导购 MCP Tools 扩展（目标：垂直领域落地，新增 5 个电商专属 Tools）
+
+> **背景**：基于阶段 A-I 构建的通用 RAG 框架，本阶段将其扩展为电商导购/商品推荐的垂直落地版本。架构保持插拔不变，核心改动集中在数据层（商品数据摄入）、检索层（意图识别+结构化筛选）和 Tools 层（5 个电商专属 MCP Tools）。
+>
+> **设计原则**：复用已有 HybridSearch + Reranker + ResponseBuilder 链路，不重造基础设施；在 MCP Tools 层新增电商语义，通过 Prompt 模板和 Metadata Filter 实现电商定制化。
+
+---
+
+### J1：商品数据摄入（统一分块 + MetadataEnricher 电商字段提取）
+- **目标**：商品 CSV/Excel 文件通过 CsvLoader/ExcelLoader 作为普通文档加载，经 RecursiveSplitter 统一分块，再由 MetadataEnricher（LLM）在 transform 阶段自动提取 price/brand/category 等电商字段写入 chunk metadata。不再使用独立的 ProductLoader。
+- **前置依赖**：C3（CsvLoader/ExcelLoader）、C6（MetadataEnricher）
+- **修改文件**：
+  - `src/ingestion/transform/metadata_enricher.py`（扩展：自动检测商品内容，切换商品 prompt，解析电商字段）
+  - `config/prompts/product_metadata_enrichment.txt`（更新：添加 Price 字段提取）
+  - `config/settings.yaml`（添加 `prompt_mode: "auto"` 配置）
+- **数据流**：
+  ```
+  CSV/Excel → CsvLoader/ExcelLoader → Document
+    → RecursiveSplitter → Chunks
+    → MetadataEnricher (auto 模式检测商品内容 → 使用 product prompt)
+    → Chunk.metadata 包含: name, brand, price, category, audience, use_scenario, highlights
+    → DenseEncoder + SparseEncoder → ChromaDB + BM25
+  ```
+- **MetadataEnricher 扩展**：
+  - `prompt_mode` 配置：`auto`（自动检测）/ `generic`（通用）/ `product`（强制商品）
+  - `_detect_product_content(text)` 方法：通过正则匹配价格模式（¥、元、价格）和电商关键词计分
+  - `_select_prompt(text)` 方法：根据 prompt_mode 和内容检测选择对应 prompt 模板
+  - `_parse_llm_response()` 扩展：支持解析 Name/Brand/Price/Category/Audience/Scenario/Highlights 字段
+  - `_extract_price_from_text()` / `_extract_brand_from_text()`：规则兜底，regex 提取价格和品牌
+- **电商 Metadata Schema**（MetadataEnricher 输出字段）：
+  ```python
+  # LLM 提取的电商字段（写入 chunk.metadata）
+  metadata = {
+      "name": "华为 Mate 60 Pro",              # 商品名称
+      "brand": "华为",                          # 品牌
+      "price": 3999.0,                          # 价格（float，规则兜底提取）
+      "category": "电子产品 > 手机 > 智能手机",  # 类目路径
+      "audience": ["年轻人", "摄影爱好者"],      # 适用人群
+      "use_scenario": ["出行", "拍照", "商务"],  # 使用场景
+      "highlights": "支持5G网络，6400万主摄",     # 亮点摘要
+      "tags": ["旗舰", "拍照", "大电池"],        # 标签
+      "title": "华为 Mate 60 Pro",              # 同 name
+      "summary": "支持5G网络，6400万主摄",       # 同 highlights
+      "enriched_by": "llm",                     # 标记来源
+  }
+  ```
+- **MCP Tools 适配**：
+  - 所有 5 个电商 Tools 移除 `doc_type: "product"` 硬过滤
+  - 通过 price/brand/category 等字段自然筛选商品 chunks
+  - 所有 metadata 字段访问均添加缺失兜底（`meta.get("field")` + 条件渲染）
+- **验收标准**：
+  - 商品 CSV 通过标准 pipeline 摄入后，chunks 的 metadata 包含 price/brand/name 等字段
+  - 5 个电商 MCP Tools 可正常检索和展示商品，无 doc_type 依赖
+  - 非商品文档（如 PDF 技术文档）走通用 prompt，不产生电商字段
+- **测试方法**：`pytest -q tests/unit/test_metadata_enricher_contract.py`
+
+---
+
+### J2：Query Processor 电商化（意图识别 + 条件提取）
+- **目标**：在现有 `QueryProcessor` 基础上增加电商意图识别（`query_intent`）和结构化条件提取（`price_range`、`brand`、`category`），支持自然语言到 Metadata Filter 的转换。
+- **前置依赖**：D1（QueryProcessor）、B1（LLMFactory）
+- **修改文件**：
+  - `src/core/query_engine/query_processor.py`（增强：添加 `_extract_ecommerce_filters()` 方法）
+  - `src/core/types.py`（扩展 `ProcessedQuery`：新增 `query_intent`、`price_filter`、`brand_filter`、`category_filter` 字段）
+  - `config/prompts/ecommerce_intent_extraction.txt`（新增：意图识别 + 条件提取 Prompt）
+  - `tests/unit/test_query_processor_ecommerce.py`（新增）
+- **意图类型定义**：
+  ```python
+  class QueryIntent(str, Enum):
+      PRODUCT_SEARCH = "product_search"       # 商品搜索（"找手机"）
+      PRICE_COMPARE  = "price_compare"        # 比价（"哪个便宜"）
+      SHOPPING_GUIDE = "shopping_guide"       # 导购咨询（"送妈妈什么好"）
+      PRODUCT_DETAIL = "product_detail"       # 详情查询（"这款电池多大"）
+      AFTER_SALES    = "after_sales"          # 售后（"怎么退货"）
+      GENERAL        = "general"              # 兜底
+  ```
+- **条件提取示例**：
+  - 用户输入：`"3000块以下拍照好的华为手机"`
+  - 提取结果：
+    ```python
+    ProcessedQuery(
+        text="拍照好的手机",
+        keywords=["拍照", "手机", "华为"],
+        query_intent=QueryIntent.PRODUCT_SEARCH,
+        filters={
+            "price": {"$lte": 3000.0},
+            "brand": "华为",
+        }
+    )
+    ```
+- **实现类/函数**：
+  - `QueryProcessor._extract_ecommerce_filters(query: str) -> dict`：调用 LLM 提取结构化筛选条件
+  - `QueryProcessor._parse_price_expression(text: str) -> dict`：正则兜底（"3000以下" → `{"$lte": 3000}`）
+  - `EcommerceIntentExtractor`（可选独立类）：封装意图识别逻辑
+- **验收标准**：
+  - 正则兜底路径：不调用 LLM，`"3000以下"` → `{"price": {"$lte": 3000}}`
+  - LLM 路径：`"送女朋友的手机预算5000"` 解析出 `price: {"$lte": 5000}` 和 `intent: shopping_guide`
+  - LLM 调用失败时降级到纯文本语义搜索，不抛出异常
+- **测试方法**：`pytest -q tests/unit/test_query_processor_ecommerce.py`
+
+---
+
+### J3：Tool — search_products（商品语义搜索 + 结构化筛选）
+- **目标**：实现 `src/mcp_server/tools/search_products.py`，复用 HybridSearch + Reranker 链路，支持自然语言查询和结构化筛选（价格区间、品牌、类目、库存状态），返回商品卡片列表。
+- **前置依赖**：J1（MetadataEnricher 电商字段提取）、J2（QueryProcessor 电商化）、D5（HybridSearch）、D6（Reranker）
+- **修改文件**：
+  - `src/mcp_server/tools/search_products.py`（新增）
+  - `src/mcp_server/server.py`（注册新 Tool）
+  - `src/mcp_server/tools/__init__.py`（导出）
+  - `config/prompts/product_search_rerank.txt`（新增：电商排序 Prompt，融合相关度 + 评分 + 销量）
+  - `tests/unit/test_search_products.py`（新增）
+- **Tool 定义**：
+  ```json
+  {
+    "name": "search_products",
+    "description": "语义搜索商品，支持自然语言描述（如'拍照好的5G手机'）和结构化筛选（价格区间、品牌、类目）。返回最匹配的商品列表，含推荐理由。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query":        {"type": "string",  "description": "自然语言商品需求描述"},
+        "top_k":        {"type": "integer", "description": "返回商品数量，默认5", "default": 5},
+        "collection":   {"type": "string",  "description": "商品集合名称，默认'default'"},
+        "max_price":    {"type": "number",  "description": "最高价格筛选"},
+        "min_price":    {"type": "number",  "description": "最低价格筛选"},
+        "brand":        {"type": "string",  "description": "品牌过滤"},
+        "category":     {"type": "string",  "description": "类目过滤"},
+        "in_stock_only":{"type": "boolean", "description": "是否只显示有货商品，默认true"}
+      },
+      "required": ["query"]
+    }
+  }
+  ```
+- **返回格式**（Markdown + structuredContent）：
+  ```markdown
+  ## 🛍️ 为您找到 3 款商品
+  
+  ### [1] 华为 Mate 60 Pro — ¥5999
+  ⭐ 4.9 | 🔥 销量 28000+ | ✅ 有货
+  **推荐理由**：搭载复兴徕卡镜头，5G 支持，拍照综合评分最高。
+  
+  ### [2] ...
+  
+  ---
+  > 💡 提示：可通过 compare_products 对比以上商品的详细参数
+  ```
+- **实现类/函数**：
+  - `SearchProductsTool.execute(query, top_k, collection, filters) -> MCPToolResult`
+  - `SearchProductsTool._build_metadata_filters(params) -> dict`：将 Tool 输入参数转为 ChromaDB where 子句
+  - `SearchProductsTool._format_product_card(result: RetrievalResult) -> str`：格式化单个商品卡片
+  - `SearchProductsTool._build_ecommerce_rerank_prompt(query, candidates) -> str`：电商排序 Prompt
+- **验收标准**：
+  - 查询 `"3000以下拍照好的手机"` 返回结果均满足 `price <= 3000`，且包含推荐理由
+  - `in_stock_only=True` 时结果不含 `in_stock=False` 的商品
+  - 无符合条件商品时返回友好提示，建议放宽筛选条件
+- **测试方法**：`pytest -q tests/unit/test_search_products.py`
+
+---
+
+### J4：Tool — compare_products（多商品横向对比）
+- **目标**：实现 `src/mcp_server/tools/compare_products.py`，根据商品 ID 列表从知识库拉取详情，调用 LLM 生成结构化对比表和购买建议。
+- **前置依赖**：J1（Metadata Schema）、B1（LLMFactory）、E4（list_collections）
+- **修改文件**：
+  - `src/mcp_server/tools/compare_products.py`（新增）
+  - `src/mcp_server/server.py`（注册）
+  - `src/mcp_server/tools/__init__.py`
+  - `config/prompts/product_comparison.txt`（新增：对比分析 Prompt）
+  - `tests/unit/test_compare_products.py`（新增）
+- **Tool 定义**：
+  ```json
+  {
+    "name": "compare_products",
+    "description": "对比多款商品的核心参数、价格、评分，生成结构化对比表和购买建议。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "product_ids": {
+          "type": "array", "items": {"type": "string"},
+          "description": "待对比的商品 ID 列表（2-5 个）"
+        },
+        "collection": {"type": "string", "default": "default"},
+        "focus_aspects": {
+          "type": "array", "items": {"type": "string"},
+          "description": "重点对比维度，如 ['价格', '拍照', '电池']（可空，默认全维度对比）"
+        }
+      },
+      "required": ["product_ids"]
+    }
+  }
+  ```
+- **返回格式**：
+  ```markdown
+  ## 📊 商品对比：华为 Mate60 Pro vs iPhone 15 Pro
+  
+  | 维度 | 华为 Mate60 Pro | iPhone 15 Pro |
+  |------|----------------|---------------|
+  | 价格 | ¥5999 | ¥8999 |
+  | 评分 | ⭐4.9 | ⭐4.8 |
+  | 拍照 | 徕卡四摄，1寸大底 | 4800万主摄，ProRaw |
+  | 续航 | 5000mAh，卫星通话 | 3274mAh，USB-C |
+  | 系统 | HarmonyOS 4 | iOS 17 |
+  
+  ## 🎯 购买建议
+  - **追求性价比**：选华为 Mate60 Pro，价格低3000元，拍照不输。
+  - **追求生态**：选 iPhone 15 Pro，与 Mac/iPad 无缝协同。
+  ```
+- **实现类/函数**：
+  - `CompareProductsTool.execute(product_ids, collection, focus_aspects) -> MCPToolResult`
+  - `CompareProductsTool._fetch_products(product_ids, collection) -> List[RetrievalResult]`：通过 VectorStore.get_by_ids 拉取
+  - `CompareProductsTool._build_comparison_table(products) -> str`：生成 Markdown 对比表
+  - `CompareProductsTool._generate_advice(products, focus_aspects, llm) -> str`：调用 LLM 生成购买建议
+- **验收标准**：
+  - 2-5 个合法 product_id → 返回包含 Markdown 表格和购买建议
+  - 含无效 product_id → 跳过并提示，不中断对比
+  - LLM 调用失败 → 返回纯表格，无建议文字（graceful degradation）
+- **测试方法**：`pytest -q tests/unit/test_compare_products.py`
+
+---
+
+### J5：Tool — get_recommendations（基于偏好的个性化推荐）
+- **目标**：实现 `src/mcp_server/tools/get_recommendations.py`，根据用户画像（预算、类目偏好、使用场景、品牌倾向）进行个性化推荐，调用 HybridSearch + LLM 导购 Prompt 生成带理由的推荐列表。
+- **前置依赖**：J3（search_products 参考实现）、B1（LLMFactory）、D5（HybridSearch）
+- **修改文件**：
+  - `src/mcp_server/tools/get_recommendations.py`（新增）
+  - `src/mcp_server/server.py`（注册）
+  - `config/prompts/shopping_guide.txt`（新增：导购顾问 Prompt）
+  - `tests/unit/test_get_recommendations.py`（新增）
+- **Tool 定义**：
+  ```json
+  {
+    "name": "get_recommendations",
+    "description": "根据用户画像和偏好生成个性化商品推荐，适合'送礼选品'、'不知道买什么'等导购场景。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "category":      {"type": "string",  "description": "商品大类，如'手机'、'耳机'"},
+        "budget":        {"type": "number",  "description": "预算上限（元）"},
+        "scenario":      {"type": "string",  "description": "使用场景，如'送妈妈'、'出差商务'、'学生党'"},
+        "brand_pref":    {"type": "array",   "items": {"type": "string"}, "description": "偏好品牌列表（可空）"},
+        "must_have":     {"type": "array",   "items": {"type": "string"}, "description": "必备功能，如['5G', '双卡']"},
+        "top_k":         {"type": "integer", "default": 3},
+        "collection":    {"type": "string",  "default": "default"}
+      },
+      "required": ["category"]
+    }
+  }
+  ```
+- **导购 Prompt 设计**（`config/prompts/shopping_guide.txt`）：
+  ```
+  你是一位经验丰富的专业导购顾问。根据用户偏好和以下商品信息，给出个性化购买建议。
+  
+  用户需求：
+  - 使用场景：{scenario}
+  - 预算：¥{budget}以内
+  - 偏好品牌：{brand_pref}
+  - 必备功能：{must_have}
+  
+  候选商品：
+  {products}
+  
+  请按以下格式给出推荐：
+  1. 首选推荐：[商品名] — 理由（结合场景和需求，50字内）
+  2. 备选推荐：[商品名] — 理由
+  3. 购买提示：促销信息或注意事项
+  
+  要求：语言亲切自然，突出用户关心的点，避免过度堆砌参数。
+  ```
+- **实现类/函数**：
+  - `GetRecommendationsTool.execute(category, budget, scenario, ...) -> MCPToolResult`
+  - `GetRecommendationsTool._build_semantic_query(params) -> str`：将画像拼接为语义检索 Query（如 "适合妈妈使用的大屏易操作手机"）
+  - `GetRecommendationsTool._apply_hard_filters(params) -> dict`：构造价格/库存等硬筛选条件
+  - `GetRecommendationsTool._generate_guide_response(products, params, llm) -> str`：调用 LLM 生成导购回答
+- **验收标准**：
+  - `category="手机", budget=2000, scenario="送老人"` → 返回价格 ≤ 2000 的手机，推荐理由含"老人"相关描述（大字体/简单操作等）
+  - 无匹配商品时建议放宽预算或更换类目
+  - LLM 超时降级为规则排序（按评分×销量综合分），无推荐文字
+- **测试方法**：`pytest -q tests/unit/test_get_recommendations.py`
+
+---
+
+### J6：Tool — get_product_detail（商品详情查询）
+- **目标**：实现 `src/mcp_server/tools/get_product_detail.py`，根据商品 ID 或商品名称精确查找并返回详细信息（规格参数、价格、促销、库存、评分评价摘要）。
+- **前置依赖**：J1（Metadata Schema）、E5（get_document_summary 参考实现）
+- **修改文件**：
+  - `src/mcp_server/tools/get_product_detail.py`（新增）
+  - `src/mcp_server/server.py`（注册）
+  - `tests/unit/test_get_product_detail.py`（新增）
+- **Tool 定义**：
+  ```json
+  {
+    "name": "get_product_detail",
+    "description": "根据商品ID或名称查询商品的完整详情，包括规格参数、当前价格、促销活动和用户评价摘要。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "product_id":   {"type": "string", "description": "商品唯一ID（SKU）"},
+        "product_name": {"type": "string", "description": "商品名称（当不知道ID时使用，触发模糊搜索）"},
+        "collection":   {"type": "string", "default": "default"}
+      }
+    }
+  }
+  ```
+- **返回格式**：
+  ```markdown
+  ## 📦 华为 Mate 60 Pro（SKU: HW-MATE60PRO）
+  
+  | 属性 | 详情 |
+  |------|------|
+  | 💰 当前价格 | ¥5999（原价¥6499，立减500） |
+  | ⭐ 用户评分 | 4.9 / 5.0（28,456 条评价） |
+  | 📦 库存状态 | ✅ 现货充足 |
+  | 🏷️ 促销信息 | 满5000减500，叠加下单立减100 |
+  
+  ### 核心规格
+  - 处理器：麒麟9000S，卫星通话支持
+  - 屏幕：6.82寸 OLED，120Hz
+  - 相机：5000万主摄 + 徕卡认证
+  - 电池：5000mAh + 66W快充
+  - 系统：HarmonyOS 4.0
+  
+  ### 用户评价摘要
+  > "拍照真的很强，特别是夜景..." — 好评关键词：拍照、续航、系统流畅
+  ```
+- **实现类/函数**：
+  - `GetProductDetailTool.execute(product_id, product_name, collection) -> MCPToolResult`
+  - `GetProductDetailTool._fetch_by_id(product_id, collection) -> Optional[RetrievalResult]`：精确 ID 查找
+  - `GetProductDetailTool._fetch_by_name(product_name, collection) -> Optional[RetrievalResult]`：名称模糊搜索
+  - `GetProductDetailTool._format_detail_card(result) -> str`：格式化详情卡片
+- **验收标准**：
+  - 有效 `product_id` → 返回完整详情卡片，包含价格/促销/规格
+  - `product_name` 模糊匹配 → 返回最接近的商品，提示"为您展示最接近的商品"
+  - 商品不存在 → 返回规范错误提示，建议使用 search_products 搜索
+- **测试方法**：`pytest -q tests/unit/test_get_product_detail.py`
+
+---
+
+### J7：Tool — ask_shopping_guide（RAG 驱动的导购问答）
+- **目标**：实现 `src/mcp_server/tools/ask_shopping_guide.py`，针对开放式导购咨询（如"送妈妈什么手机好？"、"哪款耳机降噪效果最好？"），通过完整 RAG 链路（HybridSearch + Rerank → LLM 导购 Prompt → 带引用的自然语言回答）给出专业建议。
+- **前置依赖**：J2（QueryProcessor 电商化）、J3（search_products 链路）、D5、D6、E3（query_knowledge_hub 参考实现）
+- **修改文件**：
+  - `src/mcp_server/tools/ask_shopping_guide.py`（新增）
+  - `src/mcp_server/server.py`（注册）
+  - `config/prompts/shopping_guide.txt`（J5 已新增，本步骤完善内容）
+  - `tests/unit/test_ask_shopping_guide.py`（新增）
+- **Tool 定义**：
+  ```json
+  {
+    "name": "ask_shopping_guide",
+    "description": "针对开放式导购问题给出专业建议（如'送妈妈什么手机好'、'5000以内性价比最高的笔记本'）。通过语义检索商品库，结合用户场景给出有据可查的推荐。",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "question":   {"type": "string",  "description": "导购问题（自然语言）"},
+        "top_k":      {"type": "integer", "default": 5,  "description": "参考商品数量"},
+        "collection": {"type": "string",  "default": "default"}
+      },
+      "required": ["question"]
+    }
+  }
+  ```
+- **与 query_knowledge_hub 的区别**：
+  | 对比维度 | query_knowledge_hub | ask_shopping_guide |
+  |---------|--------------------|--------------------|
+  | 适用场景 | 通用文档问答 | 电商导购决策 |
+  | Metadata Filter | 无 | 自动提取价格/类目筛选 |
+  | 响应模板 | 通用引用格式 | 导购顾问语气，含促销提示 |
+  | Rerank 策略 | 语义相关度 | 语义 + 评分 + 销量 |
+  | 引用格式 | `[1] 文件路径, P5` | `[1] 商品名 ¥价格` |
+- **实现类/函数**：
+  - `AskShoppingGuideTool.execute(question, top_k, collection) -> MCPToolResult`
+  - `AskShoppingGuideTool._detect_and_extract_filters(question) -> dict`：调用 J2 的意图识别提取筛选条件
+  - `AskShoppingGuideTool._format_shopping_response(results, question, llm) -> str`：调用 LLM 生成导购回答
+  - `AskShoppingGuideTool._format_product_citation(result: RetrievalResult) -> str`：格式化商品引用
+- **验收标准**：
+  - `"送妈妈什么手机好，不超过2000"` → 自动提取 price≤2000 筛选，返回适合老年人的机型，语气亲切
+  - `"哪款 AirPods 降噪最好"` → 检索到相关商品，回答包含具体型号和客观对比
+  - 无相关商品时建议补充商品资料或换用 search_products
+- **测试方法**：`pytest -q tests/unit/test_ask_shopping_guide.py`
+
+---
+
+### 阶段 J 进度跟踪
+
+| 任务编号 | 任务名称 | 状态 | 完成日期 | 备注 |
+|---------|---------|------|---------|------|
+| J1 | 商品数据摄入（统一分块 + MetadataEnricher 电商字段提取） | [x] | 2026-03-25 | 移除 ProductLoader，改用 CsvLoader + MetadataEnricher |
+| J2 | QueryProcessor 电商化（意图识别 + 条件提取） | [x] | 2026-03-24 | 正则兜底 + LLM 增强 |
+| J3 | search_products Tool | [x] | 2026-03-24 | 复用 HybridSearch + 电商排序 |
+| J4 | compare_products Tool | [x] | 2026-03-25 | LLM 对比表 + 购买建议 |
+| J5 | get_recommendations Tool | [x] | 2026-03-25 | 画像驱动 + 导购 Prompt |
+| J6 | get_product_detail Tool | [x] | 2026-03-25 | 精确 ID 查找 + 模糊搜索兜底 |
+| J7 | ask_shopping_guide Tool | [x] | 2026-03-25 | 全 RAG 链路 + 导购语气 |
+
+---

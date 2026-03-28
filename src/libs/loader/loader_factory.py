@@ -23,7 +23,6 @@ def _build_map() -> dict[str, type]:
     from src.libs.loader.pdf_loader import PdfLoader
     from src.libs.loader.csv_loader import CsvLoader
     from src.libs.loader.excel_loader import ExcelLoader
-    from src.libs.loader.product_loader import ProductLoader
 
     return {
         ".pdf": PdfLoader,
@@ -31,9 +30,6 @@ def _build_map() -> dict[str, type]:
         ".tsv": CsvLoader,
         ".xlsx": ExcelLoader,
         ".xls": ExcelLoader,
-        # Note: ProductLoader is NOT registered here for auto-dispatch by extension
-        # because CSV/Excel files may be plain data *or* product catalogs.
-        # Use ProductLoader explicitly: loader = ProductLoader(); loader.load_all(path)
     }
 
 

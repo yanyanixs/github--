@@ -96,4 +96,5 @@ ingestion:
   # Metadata Enricher Configuration (C6)
   metadata_enricher:
     use_llm: false  # Set to true to enable LLM-based enrichment (requires LLM config)
+    prompt_mode: "auto"  # Options: auto (detect content type), generic, product
     # When use_llm is false or LLM call fails, falls back to rule-based enrichment

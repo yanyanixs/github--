@@ -72,6 +72,9 @@ class MetadataEnricher(BaseTransform):
                 enricher_config = ingestion_config.get('metadata_enricher', {})
         
         self.use_llm = enricher_config.get('use_llm', False) if enricher_config else False
+        self._prompt_mode = enricher_config.get('prompt_mode', 'auto') if enricher_config else 'auto'
+        self._product_prompt_path = str(resolve_path("config/prompts/product_metadata_enrichment.txt"))
+        self._product_prompt_template: Optional[str] = None
         
     @property
     def llm(self) -> Optional[BaseLLM]:
@@ -347,11 +350,21 @@ class MetadataEnricher(BaseTransform):
         # Extract tags from common patterns
         tags = self._extract_tags(text)
         
-        return {
+        result = {
             'title': title,
             'summary': summary,
             'tags': tags
         }
+        
+        # Extract e-commerce fields if present in text
+        price = self._extract_price_from_text(text)
+        if price is not None:
+            result['price'] = price
+        brand = self._extract_brand_from_text(text)
+        if brand:
+            result['brand'] = brand
+        
+        return result
     
     def _extract_title(self, text: str) -> str:
         """Extract title from text using heuristics.
@@ -467,8 +480,8 @@ class MetadataEnricher(BaseTransform):
             return None
         
         try:
-            # Load prompt template
-            prompt = self._load_prompt()
+            # Load prompt based on mode and content detection
+            prompt = self._select_prompt(text[:2000])
             
             # Build prompt with text
             formatted_prompt = prompt.replace("{chunk_text}", text[:2000])  # Limit text length
@@ -531,19 +544,93 @@ class MetadataEnricher(BaseTransform):
         
         return self._prompt_template
     
+    def _load_product_prompt(self) -> str:
+        """Load product-specific prompt template."""
+        if self._product_prompt_template is not None:
+            return self._product_prompt_template
+        
+        prompt_path = Path(self._product_prompt_path)
+        if not prompt_path.exists():
+            logger.warning(f"Product prompt not found: {self._product_prompt_path}, falling back to generic")
+            return self._load_prompt()
+        
+        self._product_prompt_template = prompt_path.read_text(encoding='utf-8')
+        logger.info(f"Loaded product metadata prompt from {self._product_prompt_path}")
+        return self._product_prompt_template
+    
+    def _detect_product_content(self, text: str) -> bool:
+        """Detect if text looks like e-commerce product content."""
+        price_patterns = [r'¥\d+', r'价格', r'售价', r'原价', r'促销', r'\d+元']
+        ecommerce_keywords = ['品牌', '销量', '库存', '商品', '规格', '型号', '包装']
+        
+        score = 0
+        for pat in price_patterns:
+            if re.search(pat, text):
+                score += 2
+        for kw in ecommerce_keywords:
+            if kw in text:
+                score += 1
+        return score >= 3
+    
+    def _select_prompt(self, text: str) -> str:
+        """Select the right prompt template based on mode and content."""
+        if self._prompt_mode == 'product':
+            return self._load_product_prompt()
+        elif self._prompt_mode == 'generic':
+            return self._load_prompt()
+        else:  # auto
+            if self._detect_product_content(text):
+                return self._load_product_prompt()
+            return self._load_prompt()
+    
+    def _extract_price_from_text(self, text: str) -> Optional[float]:
+        """Extract price from text using regex patterns."""
+        patterns = [
+            r'[¥￥]\s*(\d+(?:\.\d{1,2})?)',
+            r'价格[：:]\s*(\d+(?:\.\d{1,2})?)',
+            r'售价[：:]\s*(\d+(?:\.\d{1,2})?)',
+            r'(\d+(?:\.\d{1,2})?)\s*元',
+        ]
+        for pat in patterns:
+            m = re.search(pat, text)
+            if m:
+                try:
+                    return float(m.group(1))
+                except ValueError:
+                    continue
+        return None
+    
+    def _extract_brand_from_text(self, text: str) -> str:
+        """Extract brand from text using pattern matching."""
+        brand_match = re.search(r'品牌[：:]\s*(\S+)', text)
+        if brand_match:
+            return brand_match.group(1).strip()
+        bold_brand = re.search(r'\*\*品牌\*\*[：:]\s*(\S+)', text)
+        if bold_brand:
+            return bold_brand.group(1).strip()
+        return ""
+    
+    def _parse_price_value(self, text: str) -> Optional[float]:
+        """Parse a price value from text like '3999', '¥3999', '3999.00元'."""
+        m = re.search(r'(\d+(?:\.\d{1,2})?)', text)
+        if m:
+            try:
+                return float(m.group(1))
+            except ValueError:
+                return None
+        return None
+    
     def _parse_llm_response(self, response: str) -> Dict[str, Any]:
         """Parse LLM response into structured metadata.
         
-        Expected format:
-            Title: <title>
-            Summary: <summary>
-            Tags: <tag1>, <tag2>, <tag3>
+        Supports both generic format (Title/Summary/Tags) and
+        product format (Name/Brand/Price/Category/Tags/Audience/Scenario/Highlights).
         
         Args:
             response: LLM response text
             
         Returns:
-            Dictionary with title, summary, tags
+            Dictionary with extracted metadata fields
         """
         metadata = {
             'title': '',
@@ -551,23 +638,67 @@ class MetadataEnricher(BaseTransform):
             'tags': []
         }
         
-        # Extract title
+        # Generic fields
         title_match = re.search(r'Title:\s*(.+?)(?:\n|$)', response, re.IGNORECASE)
         if title_match:
             metadata['title'] = title_match.group(1).strip()
         
-        # Extract summary
         summary_match = re.search(r'Summary:\s*(.+?)(?:\n(?:Tags:|$))', response, re.IGNORECASE | re.DOTALL)
         if summary_match:
             metadata['summary'] = summary_match.group(1).strip()
         
-        # Extract tags
         tags_match = re.search(r'Tags:\s*(.+?)(?:\n|$)', response, re.IGNORECASE)
         if tags_match:
             tags_text = tags_match.group(1).strip()
-            # Split by comma and clean
             tags = [tag.strip() for tag in tags_text.split(',') if tag.strip()]
             metadata['tags'] = tags
+        
+        # Product-specific fields (from product_metadata_enrichment prompt)
+        name_match = re.search(r'Name:\s*(.+?)(?:\n|$)', response, re.IGNORECASE)
+        if name_match:
+            name = name_match.group(1).strip()
+            if name and name != '-':
+                metadata['name'] = name
+                if not metadata['title']:
+                    metadata['title'] = name
+        
+        brand_match = re.search(r'Brand:\s*(.+?)(?:\n|$)', response, re.IGNORECASE)
+        if brand_match:
+            brand = brand_match.group(1).strip()
+            if brand and brand != '-':
+                metadata['brand'] = brand
+        
+        price_match = re.search(r'Price:\s*(.+?)(?:\n|$)', response, re.IGNORECASE)
+        if price_match:
+            price_val = self._parse_price_value(price_match.group(1).strip())
+            if price_val is not None:
+                metadata['price'] = price_val
+        
+        category_match = re.search(r'Category:\s*(.+?)(?:\n|$)', response, re.IGNORECASE)
+        if category_match:
+            cat = category_match.group(1).strip()
+            if cat and cat != '-':
+                metadata['category'] = cat
+        
+        audience_match = re.search(r'Audience:\s*(.+?)(?:\n|$)', response, re.IGNORECASE)
+        if audience_match:
+            aud = audience_match.group(1).strip()
+            if aud and aud != '-':
+                metadata['audience'] = [a.strip() for a in aud.split(',') if a.strip()]
+        
+        scenario_match = re.search(r'Scenario:\s*(.+?)(?:\n|$)', response, re.IGNORECASE)
+        if scenario_match:
+            scen = scenario_match.group(1).strip()
+            if scen and scen != '-':
+                metadata['use_scenario'] = [s.strip() for s in scen.split(',') if s.strip()]
+        
+        highlights_match = re.search(r'Highlights:\s*(.+?)(?:\n|$)', response, re.IGNORECASE)
+        if highlights_match:
+            hl = highlights_match.group(1).strip()
+            if hl and hl != '-':
+                metadata['highlights'] = hl
+                if not metadata['summary']:
+                    metadata['summary'] = hl
         
         # Validation: ensure non-empty values
         if not metadata['title']:

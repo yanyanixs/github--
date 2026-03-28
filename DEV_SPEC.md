@@ -17,48 +17,27 @@
 ---
 
 ## 1. 项目概述
-本项目基于多阶段检索增强生成（RAG, Retrieval-Augmented Generation）与模型上下文协议（MCP, Model Context Protocol）设计，目标是搭建一个可扩展、高可观测、易迭代的智能问答与知识检索框架。
+本项目基于多阶段检索增强生成（RAG, Retrieval-Augmented Generation）与模型上下文协议（MCP, Model Context Protocol）设计，面向**电商导购与商品推荐**场景，目标是搭建一个可扩展、高可观测、易迭代的智能商品检索与推荐框架。
 
 ### 设计理念 (Design Philosophy)
 
-> **核心定位：自学与教学同步 (Learning by Teaching)**
-> 
-> 本项目是我个人技术学习、丰富简历、备战面试的实战历程，同时也是一份同步教学的开源资源。我相信"**教是最好的学**"——在整理代码、撰写文档、录制视频的过程中，我自己对 RAG 的理解也在不断深化。希望这份"边学边教"的成果能够帮助到更多同样在求职路上的朋友。
+#### 1️⃣ 开箱即用与深度扩展并重 (Plug-and-Play & Extensible)
+- **开箱即用**：提供 MCP 标准接口，可直接对接 Copilot/Claude 等 AI 助手，克隆后即可运行。
+- **深度扩展**：完全模块化的内部结构，开发者可自由替换组件、定制算法。
+- **扩展指引**：文档中明确指出各模块的扩展方向与建议，便于二次开发。
 
-本项目不仅是一个功能完备的智能问答框架，更是一个专为 **RAG 技术学习与面试求职** 设计的实战平台：
+#### 2️⃣ 电商垂直落地 (E-commerce Vertical Landing)
+在通用 RAG 框架基础上，新增 5 个电商专属 MCP Tools，支持：
+- 商品语义搜索与结构化筛选（价格/品牌/类目）
+- 多商品横向对比与购买建议
+- 基于用户画像的个性化推荐
+- 开放式导购问答（RAG 驱动）
+- 商品详情精确查询
 
-#### 1️⃣ 实战驱动学习 (Learn by Doing)
-项目架构本身就是 RAG 面试题的"**活体答案**"。我们将经典面试考点直接融入代码设计，通过动手实践来巩固理论知识：
-- 分层检索 (Hierarchical Retrieval)
-- Hybrid Search (BM25 + Dense Embedding)
-- Rerank 重排序机制
-- Embedding 策略与优化
-- RAG 性能评测 (Ragas/DeepEval)
-
-#### 2️⃣ 开箱即用与深度扩展并重 (Plug-and-Play & Extensible)
-- **开箱即用**：提供 MCP 标准接口，可直接对接 Copilot/Claude，拿到项目即可运行体验。
-- **深度扩展**：保留完全模块化的内部结构，方便开发者替换组件、魔改算法，作为具备深度的个人简历项目。
-- **扩展指引**：文档中会明确指出各模块的扩展方向与建议，帮助你在掌握基础后继续深入迭代。
-
-#### 3️⃣ 配套教学资源 (Comprehensive Learning Materials)
-我会提供**三位一体**的配套学习资源，帮助你快速吃透项目：
-
-| 资源类型 | 内容说明 |
-|---------|---------|
-| 📄 **技术文档** | 架构设计文档、技术选型说明、模块详解 |
-| 💻 **代码示范** | 带详细注释的源码、关键模块的 Step-by-step 实现 |
-| 🎬 **视频讲解** | RAG 核心知识点回顾、代码细节精讲、环境配置教程 |
-
-#### 4️⃣ 学习路线与面试指南 (Study Guide & Interview Prep)
-针对每个模块，我会整理：
-- **📚 知识点清单**：这块涉及哪些理论知识需要提前学习（如 BM25 原理、FAISS 索引类型、Cross-Encoder vs Bi-Encoder）
-- **❓ 高频面试题**：结合项目代码讲解常见面试问题及参考答案
-- **📝 简历撰写建议**：如何将本项目的亮点写进简历，突出技术深度
-
-#### 5️⃣ 社区交流与持续迭代 (Community & Iteration)
-- **经验分享**：我自己的面试经历、大家使用本项目面试的反馈，都会汇总沉淀
-- **问题讨论**：一起探讨"如何将本项目写进简历"、"针对本项目的面试题怎么答"
-- **持续更新**：从代码 → 八股知识 → 面试技巧，形成完整的求职知识库，帮助大家更好地拿到 Offer 🎯
+#### 3️⃣ 全链路可观测 (Full-chain Observability)
+- 覆盖 Ingestion 与 Query 双链路的追踪记录
+- Streamlit 六页面可视化管理平台
+- Ragas + Custom 评估体系，支持量化迭代
 
 ---
 
@@ -158,13 +137,7 @@
     - **检索逻辑定制**：基于可插拔架构，轻松调整检索策略以适配不同业务特点（如电商搜索偏重关键词、法律文档偏重语义）；
     - **Prompt 模板定制**：修改系统 Prompt 和输出格式，使其符合你的业务风格与专业术语。
 
-- **学习与实战并重 (Learn While Building)**：
-    - 通过扩展本项目，你将同步掌握：
-        - **Agent 架构设计**：Function Calling、Tool Use、Memory 管理等核心概念；
-        - **LLM 应用工程化**：Prompt Engineering、Token 优化、流式输出等实战技能；
-        - **系统集成能力**：如何将 AI 能力嵌入现有业务系统，构建端到端的智能应用。
-
-这种设计让本项目不仅是"学完即弃"的 Demo，而是可以**持续迭代、真正落地**的工程化模板，帮助你将学到的知识转化为实际项目经验。
+这种设计让本项目不仅是一个 Demo，而是可以**持续迭代、真正落地**的工程化模板。
 
 
 ## 3. 技术选型
@@ -2076,8 +2049,8 @@ dashboard:
 | 阶段 G | 6 | 6 | 100% |
 | 阶段 H | 5 | 5 | 100% |
 | 阶段 I | 5 | 5 | 100% |
-| 阶段 J | 7 | 0 | 0%（电商导购扩展，规划中）|
-| **总计** | **75** | **68** | **91%** |
+| 阶段 J | 7 | 7 | 100% |
+| **总计** | **75** | **75** | **100%** |
 
 
 ---
@@ -3166,7 +3139,7 @@ dashboard:
 - **M3（完成阶段 D+E）**：在线查询 + MCP tools 可用，可在 Copilot/Claude 中调用。
 - **M4（完成阶段 F）**：Ingestion + Query 双链路可追踪，JSON Lines 持久化。
 - **M5（完成阶段 G）**：六页面可视化管理平台就绪（评估面板为占位），数据可浏览、可管理、链路可追踪。
-- **M6（完成阶段 H+I）**：评估体系完整 + E2E 验收通过 + 文档完善，形成"面试/教学/演示"可复现项目。
+- **M6（完成阶段 H+I）**：评估体系完整 + E2E 验收通过 + 文档完善，项目可复现、可部署。
 - **M7（完成阶段 J）**：电商导购 MCP Tools 全部就绪（5 个 Tools），支持自然语言搜索、商品对比、个性化推荐、导购问答，实现局域垂直化落地。
 
 
@@ -3181,59 +3154,53 @@ dashboard:
 
 ---
 
-### J1：商品数据摄入扩展（ProductLoader + 电商 Metadata Schema）
-- **目标**：扩展 Loader 层，支持从 CSV/Excel 批量导入商品数据（已有 CsvLoader/ExcelLoader 基础），并定义电商标准 Metadata Schema。
-- **前置依赖**：C3（BaseLoader/PdfLoader）、当前已实现的 CsvLoader/ExcelLoader
+### J1：商品数据摄入（统一分块 + MetadataEnricher 电商字段提取）
+- **目标**：商品 CSV/Excel 文件通过 CsvLoader/ExcelLoader 作为普通文档加载，经 RecursiveSplitter 统一分块，再由 MetadataEnricher（LLM）在 transform 阶段自动提取 price/brand/category 等电商字段写入 chunk metadata。不再使用独立的 ProductLoader。
+- **前置依赖**：C3（CsvLoader/ExcelLoader）、C6（MetadataEnricher）
 - **修改文件**：
-  - `src/libs/loader/product_loader.py`（新增：从 CSV/JSON/Excel 加载商品，转为标准 Document）
-  - `src/libs/loader/loader_factory.py`（注册 ProductLoader，扩展文件类型映射）
-  - `src/libs/loader/__init__.py`（导出 ProductLoader）
-  - `config/prompts/product_metadata_enrichment.txt`（新增：商品 Metadata 提取 Prompt）
-- **电商 Metadata Schema**（`Document.metadata` 扩展字段）：
+  - `src/ingestion/transform/metadata_enricher.py`（扩展：自动检测商品内容，切换商品 prompt，解析电商字段）
+  - `config/prompts/product_metadata_enrichment.txt`（更新：添加 Price 字段提取）
+  - `config/settings.yaml`（添加 `prompt_mode: "auto"` 配置）
+- **数据流**：
+  ```
+  CSV/Excel → CsvLoader/ExcelLoader → Document
+    → RecursiveSplitter → Chunks
+    → MetadataEnricher (auto 模式检测商品内容 → 使用 product prompt)
+    → Chunk.metadata 包含: name, brand, price, category, audience, use_scenario, highlights
+    → DenseEncoder + SparseEncoder → ChromaDB + BM25
+  ```
+- **MetadataEnricher 扩展**：
+  - `prompt_mode` 配置：`auto`（自动检测）/ `generic`（通用）/ `product`（强制商品）
+  - `_detect_product_content(text)` 方法：通过正则匹配价格模式（¥、元、价格）和电商关键词计分
+  - `_select_prompt(text)` 方法：根据 prompt_mode 和内容检测选择对应 prompt 模板
+  - `_parse_llm_response()` 扩展：支持解析 Name/Brand/Price/Category/Audience/Scenario/Highlights 字段
+  - `_extract_price_from_text()` / `_extract_brand_from_text()`：规则兜底，regex 提取价格和品牌
+- **电商 Metadata Schema**（MetadataEnricher 输出字段）：
   ```python
+  # LLM 提取的电商字段（写入 chunk.metadata）
   metadata = {
-      "source_path": "data/products/electronics.csv",   # 必填（继承）
-      "doc_type": "product",                             # 固定值
-      "product_id": "SKU12345",                          # 商品 SKU
-      "category": ["手机", "智能手机", "5G手机"],          # 多级类目（用于 filter）
-      "brand": "华为",                                   # 品牌
-      "price": 3999.0,                                   # 价格（用于范围筛选）
-      "price_range": "3000-5000",                        # 价格区间标签
-      "rating": 4.8,                                     # 评分（0-5）
-      "sales_count": 15000,                              # 销量
-      "in_stock": True,                                  # 库存状态
-      "promotion": "满减200",                            # 当前促销信息（可空）
-      "tags": ["旗舰", "拍照", "大电池", "5G"],           # 商品标签
-      "target_audience": ["年轻人", "摄影爱好者"],        # 适用人群
-      "use_scenario": ["出行", "拍照", "商务"],           # 使用场景
+      "name": "华为 Mate 60 Pro",              # 商品名称
+      "brand": "华为",                          # 品牌
+      "price": 3999.0,                          # 价格（float，规则兜底提取）
+      "category": "电子产品 > 手机 > 智能手机",  # 类目路径
+      "audience": ["年轻人", "摄影爱好者"],      # 适用人群
+      "use_scenario": ["出行", "拍照", "商务"],  # 使用场景
+      "highlights": "支持5G网络，6400万主摄",     # 亮点摘要
+      "tags": ["旗舰", "拍照", "大电池"],        # 标签
+      "title": "华为 Mate 60 Pro",              # 同 name
+      "summary": "支持5G网络，6400万主摄",       # 同 highlights
+      "enriched_by": "llm",                     # 标记来源
   }
   ```
-- **ProductLoader 输出格式**：将商品数据转换为 Markdown 格式的 Document.text，供后续 Chunk → Embed 处理：
-  ```
-  # 商品名称
-  
-  **品牌**：华为  **价格**：¥3999  **评分**：4.8⭐  **销量**：15000+
-  
-  ## 商品亮点
-  - 支持 5G 网络，超快网速
-  - 搭载 6400 万像素主摄，专业级拍照
-  - 5000mAh 大容量电池，续航超长
-  
-  ## 适用人群
-  年轻人、摄影爱好者、商务人士
-  
-  ## 当前促销
-  ✅ 限时满减200元
-  ```
-- **实现类/函数**：
-  - `ProductLoader.load(file_path) -> List[Document]`：一次性加载文件中所有商品，每件商品返回一个 Document
-  - `ProductLoader._row_to_document(row: dict) -> Document`：单条商品数据转 Document
-  - `ProductLoader._generate_markdown(row: dict) -> str`：生成可检索的 Markdown 文本
+- **MCP Tools 适配**：
+  - 所有 5 个电商 Tools 移除 `doc_type: "product"` 硬过滤
+  - 通过 price/brand/category 等字段自然筛选商品 chunks
+  - 所有 metadata 字段访问均添加缺失兜底（`meta.get("field")` + 条件渲染）
 - **验收标准**：
-  - 给定包含 5 条商品数据的 CSV，ProductLoader 返回 5 个 Document 对象
-  - 每个 Document 的 `metadata` 包含标准电商字段
-  - `metadata["price"]` 为 float 类型，`metadata["category"]` 为 list 类型
-- **测试方法**：`pytest -q tests/unit/test_product_loader.py`
+  - 商品 CSV 通过标准 pipeline 摄入后，chunks 的 metadata 包含 price/brand/name 等字段
+  - 5 个电商 MCP Tools 可正常检索和展示商品，无 doc_type 依赖
+  - 非商品文档（如 PDF 技术文档）走通用 prompt，不产生电商字段
+- **测试方法**：`pytest -q tests/unit/test_metadata_enricher_contract.py`
 
 ---
 
@@ -3283,7 +3250,7 @@ dashboard:
 
 ### J3：Tool — search_products（商品语义搜索 + 结构化筛选）
 - **目标**：实现 `src/mcp_server/tools/search_products.py`，复用 HybridSearch + Reranker 链路，支持自然语言查询和结构化筛选（价格区间、品牌、类目、库存状态），返回商品卡片列表。
-- **前置依赖**：J1（ProductLoader/Metadata Schema）、J2（QueryProcessor 电商化）、D5（HybridSearch）、D6（Reranker）
+- **前置依赖**：J1（MetadataEnricher 电商字段提取）、J2（QueryProcessor 电商化）、D5（HybridSearch）、D6（Reranker）
 - **修改文件**：
   - `src/mcp_server/tools/search_products.py`（新增）
   - `src/mcp_server/server.py`（注册新 Tool）
@@ -3563,13 +3530,13 @@ dashboard:
 
 | 任务编号 | 任务名称 | 状态 | 完成日期 | 备注 |
 |---------|---------|------|---------|------|
-| J1 | 商品数据摄入（ProductLoader + Metadata Schema） | [x] | 2026-03-24 | 基于现有 CsvLoader/ExcelLoader 扩展 |
+| J1 | 商品数据摄入（统一分块 + MetadataEnricher 电商字段提取） | [x] | 2026-03-25 | 移除 ProductLoader，改用 CsvLoader + MetadataEnricher |
 | J2 | QueryProcessor 电商化（意图识别 + 条件提取） | [x] | 2026-03-24 | 正则兜底 + LLM 增强 |
 | J3 | search_products Tool | [x] | 2026-03-24 | 复用 HybridSearch + 电商排序 |
-| J4 | compare_products Tool | [x] | 2025-07-10 | LLM 对比表 + 购买建议 |
-| J5 | get_recommendations Tool | [x] | 2025-07-10 | 画像驱动 + 导购 Prompt |
-| J6 | get_product_detail Tool | [x] | 2025-07-10 | 精确 ID 查找 + 模糊搜索兜底 |
-| J7 | ask_shopping_guide Tool | [x] | 2025-07-10 | 全 RAG 链路 + 导购语气 |
+| J4 | compare_products Tool | [x] | 2026-03-25 | LLM 对比表 + 购买建议 |
+| J5 | get_recommendations Tool | [x] | 2026-03-25 | 画像驱动 + 导购 Prompt |
+| J6 | get_product_detail Tool | [x] | 2026-03-25 | 精确 ID 查找 + 模糊搜索兜底 |
+| J7 | ask_shopping_guide Tool | [x] | 2026-03-25 | 全 RAG 链路 + 导购语气 |
 
 ---
 

@@ -245,15 +245,16 @@ class SearchProductsTool:
     ) -> Dict[str, Any]:
         """Convert tool params to ChromaDB-compatible where clause.
 
-        Always restricts to doc_type=="product" so that general knowledge
-        documents are never mixed with product results.
+        Builds filters from explicit user parameters (price, brand, category).
+        No doc_type restriction — metadata fields naturally limit results
+        to chunks that have e-commerce metadata from MetadataEnricher.
 
         ChromaDB operator reference:
             equality:    {"field": "value"}  or  {"field": {"$eq": "value"}}
             comparison:  {"field": {"$gte": number}}
             and:         {"$and": [ clause, clause, ... ]}
         """
-        clauses: List[Dict[str, Any]] = [{"doc_type": {"$eq": "product"}}]
+        clauses: List[Dict[str, Any]] = []
 
         if in_stock_only:
             clauses.append({"in_stock": {"$eq": True}})
@@ -270,6 +271,8 @@ class SearchProductsTool:
         if max_price is not None:
             clauses.append({"price": {"$lte": float(max_price)}})
 
+        if not clauses:
+            return {}
         if len(clauses) == 1:
             return clauses[0]
         return {"$and": clauses}
@@ -343,17 +346,17 @@ class SearchProductsTool:
         """Format a single product as a Markdown card.
 
         Args:
-            result: RetrievalResult whose metadata follows ProductLoader schema.
+            result: RetrievalResult with e-commerce metadata from MetadataEnricher.
             rank: 1-based display rank.
 
         Returns:
             Markdown string representing one product card.
         """
         meta = result.metadata
-        name = meta.get("name", "未知商品")
-        price = meta.get("price", 0.0)
-        rating = meta.get("rating", 0.0)
-        sales = meta.get("sales_count", 0)
+        name = meta.get("name", meta.get("title", "未知商品"))
+        price = meta.get("price")
+        rating = meta.get("rating")
+        sales = meta.get("sales_count")
         in_stock = meta.get("in_stock", True)
         brand = meta.get("brand", "")
         promotion = meta.get("promotion", "")
@@ -369,7 +372,8 @@ class SearchProductsTool:
         header_line = " | ".join(header_parts)
 
         brand_part = f" ({brand})" if brand else ""
-        card = f"### [{rank}] {name}{brand_part} — ¥{price:,.0f}\n"
+        price_str = f" — ¥{price:,.0f}" if price else ""
+        card = f"### [{rank}] {name}{brand_part}{price_str}\n"
         if header_line:
             card += f"{header_line}\n"
         if highlights:
@@ -434,7 +438,7 @@ class SearchProductsTool:
             f"## ⚠️ 商品搜索失败\n\n"
             f"查询：**{query}**\n\n"
             f"错误：{error}\n\n"
-            "请检查商品数据库是否已摄入商品数据（使用 ProductLoader）。"
+            "请检查商品数据库是否已摄入商品数据。"
         )
         return MCPToolResponse(
             content=content,

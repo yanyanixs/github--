@@ -193,7 +193,7 @@ class GetProductDetailTool:
             raw = self._hybrid_search.search(
                 query=product_name,
                 top_k=3,
-                filters={"doc_type": {"$eq": "product"}},
+                filters=None,
                 return_details=False,
             )
             results = raw if isinstance(raw, list) else raw.results
@@ -209,11 +209,11 @@ class GetProductDetailTool:
         self, result: RetrievalResult, fuzzy: bool = False,
     ) -> str:
         m = result.metadata
-        name = m.get("name", result.chunk_id)
+        name = m.get("name", m.get("title", result.chunk_id))
         product_id = m.get("product_id", result.chunk_id)
-        price = m.get("price", 0)
-        rating = m.get("rating", 0)
-        sales = m.get("sales_count", 0)
+        price = m.get("price")
+        rating = m.get("rating")
+        sales = m.get("sales_count")
         in_stock = m.get("in_stock", True)
         promotion = m.get("promotion", "")
         highlights = m.get("highlights", "")
@@ -230,19 +230,23 @@ class GetProductDetailTool:
         lines.append("|------|------|")
 
         # Price line
-        price_text = f"¥{price:,.0f}"
-        if promotion:
-            price_text += f"（{promotion}）"
-        lines.append(f"| 💰 当前价格 | {price_text} |")
+        if price is not None:
+            price_text = f"¥{price:,.0f}"
+            if promotion:
+                price_text += f"（{promotion}）"
+            lines.append(f"| 💰 当前价格 | {price_text} |")
 
         # Rating
-        lines.append(f"| ⭐ 用户评分 | {rating:.1f} / 5.0 |")
+        if rating is not None:
+            lines.append(f"| ⭐ 用户评分 | {rating:.1f} / 5.0 |")
 
         # Sales
-        lines.append(f"| 📈 销量 | {sales:,}+ |")
+        if sales is not None:
+            lines.append(f"| 📈 销量 | {sales:,}+ |")
 
         # Brand
-        lines.append(f"| 🏷️ 品牌 | {brand} |")
+        if brand and brand != "—":
+            lines.append(f"| 🏷️ 品牌 | {brand} |")
 
         # Stock
         stock_text = "✅ 有货" if in_stock else "❌ 无货"

@@ -225,10 +225,7 @@ class AskShoppingGuideTool:
 
     def _build_filters(self, extracted: Dict[str, Any]) -> Dict[str, Any]:
         """Translate extracted filters into ChromaDB where clause."""
-        clauses: List[Dict[str, Any]] = [
-            {"doc_type": {"$eq": "product"}},
-            {"in_stock": {"$eq": True}},
-        ]
+        clauses: List[Dict[str, Any]] = []
 
         price_filter = extracted.get("price_filter")
         if price_filter:
@@ -241,6 +238,8 @@ class AskShoppingGuideTool:
         if brand:
             clauses.append({"brand": {"$eq": brand}})
 
+        if not clauses:
+            return {}
         if len(clauses) == 1:
             return clauses[0]
         return {"$and": clauses}
@@ -296,12 +295,19 @@ class AskShoppingGuideTool:
         product_lines = []
         for i, r in enumerate(results, 1):
             m = r.metadata
-            product_lines.append(
-                f"[{i}] {m.get('name', '?')} — ¥{m.get('price', 0):,.0f}, "
-                f"评分{m.get('rating', 0)}, 销量{m.get('sales_count', 0):,}+, "
-                f"亮点: {m.get('highlights', '—')}"
-                + (f", 促销: {m.get('promotion')}" if m.get('promotion') else "")
-            )
+            name = m.get('name', m.get('title', '?'))
+            parts = [f"[{i}] {name}"]
+            if m.get('price') is not None:
+                parts.append(f"¥{m['price']:,.0f}")
+            if m.get('rating'):
+                parts.append(f"评分{m['rating']}")
+            if m.get('sales_count'):
+                parts.append(f"销量{m['sales_count']:,}+")
+            if m.get('highlights'):
+                parts.append(f"亮点: {m['highlights']}")
+            if m.get('promotion'):
+                parts.append(f"促销: {m['promotion']}")
+            product_lines.append(" — ".join(parts))
 
         prompt = (
             "你是一位专业热情的导购顾问。请结合以下商品信息回答用户的购物问题。\n\n"
@@ -325,9 +331,10 @@ class AskShoppingGuideTool:
     def _format_product_citation(self, result: RetrievalResult, index: int) -> str:
         """Format a single product citation."""
         m = result.metadata
-        name = m.get("name", result.chunk_id)
-        price = m.get("price", 0)
-        return f"[{index}] {name} ¥{price:,.0f}"
+        name = m.get("name", m.get("title", result.chunk_id))
+        price = m.get("price")
+        price_str = f" ¥{price:,.0f}" if price is not None else ""
+        return f"[{index}] {name}{price_str}"
 
     # ── Response builders ─────────────────────────────────────────────────────
 
@@ -352,25 +359,28 @@ class AskShoppingGuideTool:
             import math
             scored = sorted(
                 results,
-                key=lambda r: r.metadata.get("rating", 0) * math.log1p(r.metadata.get("sales_count", 0)),
+                key=lambda r: (r.metadata.get("rating") or 0) * math.log1p(r.metadata.get("sales_count") or 0),
                 reverse=True,
             )
-            lines = [f"## 🛍️ 为您推荐\n"]
+            lines = [f"## 🛒️ 为您推荐\n"]
             for i, p in enumerate(scored, 1):
                 m = p.metadata
-                lines.append(
-                    f"{i}. **{m.get('name', '?')}** — "
-                    f"¥{m.get('price', 0):,.0f} | "
-                    f"⭐{m.get('rating', 0):.1f} | "
-                    f"销量 {m.get('sales_count', 0):,}+"
-                )
+                name = m.get('name', m.get('title', '?'))
+                parts = [f"{i}. **{name}**"]
+                if m.get('price') is not None:
+                    parts.append(f"¥{m['price']:,.0f}")
+                if m.get('rating'):
+                    parts.append(f"⭐{m['rating']:.1f}")
+                if m.get('sales_count'):
+                    parts.append(f"销量 {m['sales_count']:,}+")
+                lines.append(" | ".join(parts))
             content = "\n".join(lines)
             content += f"\n\n> 以上按综合口碑排序\n\n---\n**参考商品**：\n{citation_block}"
 
         citations = [
             {
                 "id": r.chunk_id,
-                "name": r.metadata.get("name", ""),
+                "name": r.metadata.get("name", r.metadata.get("title", "")),
                 "price": r.metadata.get("price", 0),
             }
             for r in results

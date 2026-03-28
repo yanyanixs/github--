@@ -273,10 +273,7 @@ class GetRecommendationsTool:
         brand_pref: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """Build ChromaDB metadata filter clause."""
-        clauses: List[Dict[str, Any]] = [
-            {"doc_type": {"$eq": "product"}},
-            {"in_stock": {"$eq": True}},
-        ]
+        clauses: List[Dict[str, Any]] = []
 
         if budget is not None:
             clauses.append({"price": {"$lte": float(budget)}})
@@ -285,6 +282,8 @@ class GetRecommendationsTool:
         if brand_pref and len(brand_pref) == 1:
             clauses.append({"brand": {"$eq": brand_pref[0]}})
 
+        if not clauses:
+            return {}
         if len(clauses) == 1:
             return clauses[0]
         return {"$and": clauses}
@@ -359,13 +358,19 @@ class GetRecommendationsTool:
         product_lines: List[str] = []
         for i, p in enumerate(products, 1):
             m = p.metadata
-            product_lines.append(
-                f"{i}. {m.get('name', '?')} — ¥{m.get('price', 0):,.0f}, "
-                f"评分{m.get('rating', 0)}, 销量{m.get('sales_count', 0):,}+, "
-                f"{'有货' if m.get('in_stock', True) else '无货'}, "
-                f"亮点: {m.get('highlights', '—')}"
-                + (f", 促销: {m.get('promotion')}" if m.get('promotion') else "")
-            )
+            name = m.get('name', m.get('title', '?'))
+            parts = [f"{i}. {name}"]
+            if m.get('price') is not None:
+                parts.append(f"¥{m['price']:,.0f}")
+            if m.get('rating'):
+                parts.append(f"评分{m['rating']}")
+            if m.get('sales_count'):
+                parts.append(f"销量{m['sales_count']:,}+")
+            if m.get('highlights'):
+                parts.append(f"亮点: {m['highlights']}")
+            if m.get('promotion'):
+                parts.append(f"促销: {m['promotion']}")
+            product_lines.append(" — ".join(parts))
 
         prompt = (
             "你是一位经验丰富的专业导购顾问。根据用户偏好和以下商品信息，给出个性化购买建议。\n\n"
@@ -415,25 +420,28 @@ class GetRecommendationsTool:
             import math
             scored = sorted(
                 results,
-                key=lambda r: r.metadata.get("rating", 0) * math.log1p(r.metadata.get("sales_count", 0)),
+                key=lambda r: (r.metadata.get("rating") or 0) * math.log1p(r.metadata.get("sales_count") or 0),
                 reverse=True,
             )
             lines = []
             for i, p in enumerate(scored, 1):
                 m = p.metadata
-                lines.append(
-                    f"{i}. **{m.get('name', '?')}** — "
-                    f"¥{m.get('price', 0):,.0f} | "
-                    f"⭐{m.get('rating', 0):.1f} | "
-                    f"销量 {m.get('sales_count', 0):,}+"
-                )
+                name = m.get('name', m.get('title', '?'))
+                parts = [f"{i}. **{name}**"]
+                if m.get('price') is not None:
+                    parts.append(f"¥{m['price']:,.0f}")
+                if m.get('rating'):
+                    parts.append(f"⭐{m['rating']:.1f}")
+                if m.get('sales_count'):
+                    parts.append(f"销量 {m['sales_count']:,}+")
+                lines.append(" | ".join(parts))
             content = header + "\n".join(lines)
             content += "\n\n> 以上按综合口碑排序（评分×销量权重）"
 
         citations = [
             {
                 "id": r.chunk_id,
-                "name": r.metadata.get("name", ""),
+                "name": r.metadata.get("name", r.metadata.get("title", "")),
                 "price": r.metadata.get("price", 0),
                 "brand": r.metadata.get("brand", ""),
             }
