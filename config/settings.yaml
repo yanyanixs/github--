@@ -7,8 +7,8 @@
 llm:
   provider: "qwen"  # Options: openai, azure, ollama, deepseek, qwen
   model: "qwen-plus-0112"
-  api_key: "sk-4623e71c77cb4b6695ecea4f5651934c"
-  base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  api_key: ""
+  base_url: ""
   temperature: 0.0
   max_tokens: 4096
 
@@ -19,8 +19,8 @@ embedding:
   provider: "qwen"  # Options: openai, azure, ollama, qwen
   model: "text-embedding-v3"
   dimensions: 1024  # text-embedding-v3 维度
-  api_key: "sk-4623e71c77cb4b6695ecea4f5651934c"
-  base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  api_key: ""
+  base_url: ""
 
 # =============================================================================
 # Vision LLM Configuration (for Image Captioning)
@@ -29,8 +29,8 @@ vision_llm:
   enabled: true
   provider: "qwen"  # Options: openai, azure, ollama, qwen
   model: "qwen-vl-max"
-  api_key: "sk-4623e71c77cb4b6695ecea4f5651934c"
-  base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  api_key: ""
+  base_url: ""
   max_image_size: 2048  # Max dimension (width/height) for image compression
 
 # =============================================================================
